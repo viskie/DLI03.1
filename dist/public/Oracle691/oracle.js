@@ -1,4 +1,5 @@
 'use strict';
+if (/Oracle691Android/i.test(navigator.userAgent)) document.documentElement.classList.add('android-webview');
 const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 let state = {}, mode = 'login', selectedPlan = null, selectedContract = null;

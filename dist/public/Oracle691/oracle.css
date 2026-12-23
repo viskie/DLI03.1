@@ -78,3 +78,4 @@ dialog{width:500px;max-width:calc(100% - 32px);max-height:calc(100dvh - 32px);pa
 
 .android-download { background: #dedede; padding: .75rem; text-align: center; }
 .android-download a { color: #202020; text-decoration: underline; }
+.android-webview .android-download { display: none; }
