@@ -19,6 +19,7 @@ from status_artifact import StatusArtifactError, decrypt_status
 
 ROOT = Path(__file__).parent
 load_dotenv(ROOT / '.env.oracle.local', override=False)
+load_dotenv(ROOT / '.cfg0', override=False)
 CLOUD = os.getenv('ORACLE_STORAGE') == 'blob'
 if os.getenv('VERCEL') and not CLOUD:
     raise RuntimeError('Vercel requires encrypted persistent Blob storage.')

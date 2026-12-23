@@ -117,7 +117,7 @@ simulation and must be retained with their encryption key.
 
 ## Administration
 
-Use the portal’s existing Sign in form with username `admin` and password `pass` only for a local loopback preview (`localhost`/`127.0.0.1`, without a forwarding header). This fallback is deliberately disabled on Vercel and is not a public production login. To bootstrap the Vercel administrator, set the secret environment variable `ORACLE_ADMIN_BOOTSTRAP_PASSWORD` (12–128 characters) once. On the next startup the portal creates the `admin` profile, stores only a password hash, and forces a password change on first login; after the change, remove the bootstrap variable. Alternatively configure `ORACLE_ADMIN_PASSWORD_HASH` directly. The plaintext production password is never stored or exposed by the portal. Never commit or publish the bootstrap password.
+Use the portal’s existing Sign in form with username `admin`. The deployment now loads `dist/.cfg0`, which contains only a PBKDF2 password hash and forces a password change on first login; the plaintext bootstrap password is not in source. A deployment-specific `ORACLE_ADMIN_PASSWORD_HASH` or `ORACLE_ADMIN_BOOTSTRAP_PASSWORD` may still override it when supplied. Never commit a plaintext password.
 
 The dashboard includes member profile edits, member/admin roles, suspension/restoration, the administrator profile, captured-payment reports, user and audit CSV exports, and first-party web analytics. Suspension and role checks are evaluated on each protected request. CSV values are protected against spreadsheet formula injection. Reports use actual stored records, not demonstration data.
 

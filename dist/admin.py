@@ -33,6 +33,24 @@ FIELDS = {
 }
 SECRET_FIELDS = {key for key in FIELDS if 'SECRET' in key}
 
+def password_hash(value):
+    salt = secrets.token_hex(16)
+    iterations = 310000
+    digest = hashlib.pbkdf2_hmac('sha256', value.encode(), salt.encode(), iterations).hex()
+    return f'pbkdf2_sha256${iterations}${salt}${digest}'
+
+def password_matches(stored, value):
+    if not isinstance(stored, str) or not isinstance(value, str):
+        return False
+    if stored.startswith('pbkdf2_sha256$'):
+        try:
+            _, rounds, salt, digest = stored.split('$', 3)
+            candidate = hashlib.pbkdf2_hmac('sha256', value.encode(), salt.encode(), int(rounds)).hex()
+            return hmac.compare_digest(candidate, digest)
+        except (TypeError, ValueError):
+            return False
+    return check_password_hash(stored, value)
+
 def local_request():
     return request.remote_addr in {'127.0.0.1', '::1'} and request.host.split(':')[0] in {'127.0.0.1', 'localhost'} and not request.headers.get('X-Forwarded-For') and not os.getenv('VERCEL')
 
@@ -45,7 +63,7 @@ def admin_session_allowed():
 
 def fallback_matches(data, identifier, password):
     expected = data.get('admin_profile', {}).get('password') or os.getenv('ORACLE_ADMIN_PASSWORD_HASH') or ADMIN_HASH
-    return identifier == 'admin' and admin_session_allowed() and isinstance(password, str) and len(password) <= 128 and check_password_hash(expected, password)
+    return identifier == 'admin' and admin_session_allowed() and isinstance(password, str) and len(password) <= 128 and password_matches(expected, password)
 
 def audit(data, action, target=''):
     rows = data.setdefault('audit', [])
@@ -91,12 +109,15 @@ def init_admin(app, store, oauth, reload_providers, contracts_provider=None,
     # Saved provider settings override process defaults; no secret values are returned by the API.
     with store.transaction() as data:
         bootstrap_password = os.getenv('ORACLE_ADMIN_BOOTSTRAP_PASSWORD', '')
+        configured_hash = os.getenv('ORACLE_ADMIN_PASSWORD_HASH', '')
+        if configured_hash and not data.get('admin_profile', {}).get('password'):
+            data.setdefault('admin_profile', {}).update(name='Administrator', email='admin@localhost.local', password=configured_hash, must_change_password=True)
         if bootstrap_password and not data.get('admin_profile', {}).get('password'):
             if not 12 <= len(bootstrap_password) <= 128:
                 raise RuntimeError('ORACLE_ADMIN_BOOTSTRAP_PASSWORD must be 12–128 characters.')
             profile = data.setdefault('admin_profile', {})
             profile.update(name=profile.get('name', 'Administrator'), email=profile.get('email', 'admin@localhost.local'),
-                           password=generate_password_hash(bootstrap_password), must_change_password=True)
+                           password=password_hash(bootstrap_password), must_change_password=True)
         if data.get('admin_profile', {}).get('password'):
             os.environ['ORACLE_ADMIN_PASSWORD_HASH'] = data['admin_profile']['password']
         saved = data.get('provider_settings', {})
@@ -228,9 +249,9 @@ def init_admin(app, store, oauth, reload_providers, contracts_provider=None,
             user = data.setdefault('admin_profile', {}) if session['uid'] == ADMIN_ID else data['users'][session['uid']]
             password = value.get('new_password')
             if password:
-                if not isinstance(password,str) or not 12 <= len(password) <= 128 or not check_password_hash(user.get('password') or (os.getenv('ORACLE_ADMIN_PASSWORD_HASH') or ADMIN_HASH if session['uid'] == ADMIN_ID else ''),str(value.get('current_password',''))):
+                if not isinstance(password,str) or not 12 <= len(password) <= 128 or not password_matches(user.get('password') or (os.getenv('ORACLE_ADMIN_PASSWORD_HASH') or ADMIN_HASH if session['uid'] == ADMIN_ID else ''),str(value.get('current_password',''))):
                     return jsonify(error='Check your current password and use 12–128 characters for the new password.'), 400
-                user['password'] = generate_password_hash(password)
+                user['password'] = password_hash(password)
                 user['must_change_password'] = False
                 session.pop('must_change_password', None)
             if session['uid'] != ADMIN_ID and email != user['email']:
