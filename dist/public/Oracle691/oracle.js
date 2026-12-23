@@ -270,4 +270,14 @@ $$('.oauth-button').forEach(button=>button.addEventListener('click',event=>{
 
 if(new URLSearchParams(location.search).get('admin')==='signin') openAuth();
 
+// Native Android menu bridge: every item resolves to a real web view or dialog.
+window.OracleOpenView = view => {
+  if (view === 'signin') { openAuth(); return; }
+  if (view === 'catalogue') { tab('contracts'); return; }
+  if (view === 'holdings') { if (!state.user) { openAuth(); return; } tab('holdings'); return; }
+  if (view === 'account') { if (!state.user) { openAuth(); return; } $('#account-button').click(); return; }
+  if (view === 'signout') { $('#logout').click(); return; }
+  if (view === 'updates' && window.OracleMenu) { window.OracleMenu.checkForUpdates(); }
+};
+
 window.addEventListener('focus',()=>refresh().catch(()=>{}));
