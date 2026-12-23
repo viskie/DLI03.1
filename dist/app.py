@@ -6,6 +6,7 @@ import re
 import secrets
 import time
 import uuid
+from datetime import timedelta
 from functools import wraps
 from pathlib import Path
 from flask import Flask, Response, jsonify, redirect, request, send_from_directory, session, url_for
@@ -41,7 +42,8 @@ else:
 PUBLIC_ROOT = ROOT / 'public' if (ROOT / 'public').is_dir() else ROOT
 app = Flask(__name__, static_folder=None)
 app.config.update(SECRET_KEY=signing_key, SESSION_COOKIE_NAME='oracle691_session', SESSION_COOKIE_HTTPONLY=True,
-                  SESSION_COOKIE_SAMESITE='Lax', SESSION_COOKIE_SECURE=CLOUD or os.getenv('ORACLE_HTTPS') == 'true', MAX_CONTENT_LENGTH=16384)
+                  SESSION_COOKIE_SAMESITE='Lax', SESSION_COOKIE_SECURE=CLOUD or os.getenv('ORACLE_HTTPS') == 'true',
+                  PERMANENT_SESSION_LIFETIME=timedelta(days=30), MAX_CONTENT_LENGTH=16384)
 oauth = OAuth(app)
 def register_oauth_providers():
     for name, metadata in {
@@ -140,6 +142,7 @@ def register():
         data['users'][uid] = {'id': uid, 'name': name, 'email': email, 'password': generate_password_hash(password), 'provider': 'password', 'role':'member', 'created':time.time()}
     session.clear()
     session.update(uid=uid, csrf=secrets.token_urlsafe(32))
+    session.permanent = True
     return jsonify(ok=True), 201
 
 @app.post('/api/login')
@@ -152,6 +155,7 @@ def login():
         if fallback_matches(data, identifier, value.get('password')):
             session.clear()
             session.update(uid=ADMIN_ID, csrf=secrets.token_urlsafe(32))
+            session.permanent = True
             if data.get('admin_profile', {}).get('must_change_password'):
                 session['must_change_password'] = True
             audit(data,'admin.login',ADMIN_ID)
@@ -163,6 +167,7 @@ def login():
         uid = user['id']
     session.clear()
     session.update(uid=uid, csrf=secrets.token_urlsafe(32))
+    session.permanent = True
     return jsonify(ok=True,redirect='/Oracle691/admin' if user.get('role') == 'admin' else None)
 
 @app.post('/api/logout')
