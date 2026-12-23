@@ -34,14 +34,14 @@ function authMode(next) {
   $('#auth-identifier-label').textContent=register?'Email address':'Email or admin username';
   $('#auth-form [name=email]').type=register?'email':'text';
   $('#auth-form [name=email]').autocomplete=register?'email':'username';
-  $('#name-field').classList.toggle('hidden', !register);
-  $('#name-field input').required = register;
+  if ($('#name-field')) $('#name-field').classList.toggle('hidden', !register);
+  if ($('#name-field input')) $('#name-field input').required = register;
   $('#password-hint').classList.toggle('hidden', !register);
   $('#auth-form [name=password]').minLength = register ? 12 : 1;
   $('#auth-form [name=password]').autocomplete = register ? 'new-password':'current-password';
   $('#auth-form button[type=submit]').textContent = register ? 'Create account →':'Sign in →';
   $('#login-tab').classList.toggle('selected', !register);
-  $('#register-tab').classList.toggle('selected', register);
+  if ($('#register-tab')) $('#register-tab').classList.toggle('selected', register);
   $('#auth-error').textContent = '';
 }
 function openAuth() { authMode('login'); $('#auth-dialog').showModal(); }
@@ -54,7 +54,7 @@ async function refresh() {
     button.setAttribute('aria-disabled',String(!enabled));
     button.querySelector('.provider-status').textContent=enabled?'':'Setup pending';
   });
-  $('#oauth-note').textContent='Sign in or register with Google, Facebook or LinkedIn. A first provider login creates an account.';
+  $('#oauth-note') && ($('#oauth-note').textContent='Email/password sign-in is enabled.');
   $('#checkout-note').textContent = Object.values(state.payment_pages || {}).some(Boolean) ? 'Pay on a secure Razorpay Payment Page. Confirm the selected USD amount there; use your portal email on Razorpay. Signed confirmation updates My Holdings automatically.' : state.checkout_enabled ? `${state.payment_mode === 'test' ? 'TEST CHECKOUT · No real payment. ' : ''}Selected amounts are validated on the server. Final offering terms apply.`:'Choose an amount and register. Razorpay checkout will be available after credentials and offering eligibility are confirmed.';
   renderPlans(); renderHoldings();
 }
@@ -86,13 +86,13 @@ function renderPlans() {
     selectedPlan=id; saveSelection(id,Number(input.value)*100);
     sessionStorage.setItem('oraclePendingPlan',id);
     api('/api/analytics/event',{event:`plan.${id}`}).catch(()=>{});
-    if(!state.user){api('/api/analytics/event',{event:'registration.opened'}).catch(()=>{});resumePurchase=true;authMode('register');$('#auth-dialog').showModal();}
+    if(!state.user){resumePurchase=true;authMode('login');$('#auth-dialog').showModal();}
     else openPurchase(id);
   }));
   $$('[data-daily-buy]').forEach(button=>button.addEventListener('click',()=>{
     selectedContract=contracts.find(item=>item.contractId===button.dataset.dailyBuy)||null;
     if(!selectedContract)return;
-    if(!state.user){resumePurchase=true;authMode('register');$('#auth-dialog').showModal();}
+    if(!state.user){resumePurchase=true;authMode('login');$('#auth-dialog').showModal();}
     else openDailyContract(selectedContract);
   }));
   const sourceName=String(catalogue.sourceInstance||'o369').toUpperCase();
@@ -155,7 +155,7 @@ async function loadRazorpay() {
   await new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='https://checkout.razorpay.com/v1/checkout.js';script.onload=resolve;script.onerror=()=>reject(new Error('Razorpay could not load. Check your connection.'));document.head.appendChild(script);});
 }
 $('#confirm-purchase').onclick = async () => {
-  if (!state.user) { resumePurchase=true; $('#purchase-dialog').close(); authMode('register'); $('#auth-dialog').showModal(); return; }
+  if (!state.user) { resumePurchase=true; $('#purchase-dialog').close(); authMode('login'); $('#auth-dialog').showModal(); return; }
   const button=$('#confirm-purchase'); button.disabled=true;
   try {
     if(selectedContract){
@@ -202,7 +202,7 @@ $('#account-form').onsubmit=async event=>{
 };
 $('#logout').onclick=async()=>{try{await api('/api/logout',{});await refresh();$('#account-dialog').close();message('You have signed out.');}catch(error){$('#account-error').textContent=error.message;}};
 $('#refresh-holdings').onclick=()=>refresh().catch(error=>message(error.message));
-$('#login-tab').onclick=()=>authMode('login');$('#register-tab').onclick=()=>authMode('register');
+$('#login-tab').onclick=()=>authMode('login');
 $$('dialog .close').forEach(button=>button.onclick=()=>button.closest('dialog').close());
 $$('[data-tab]').forEach(button=>button.onclick=()=>tab(button.dataset.tab));
 $$('[role=tab]').forEach((button,index,buttons)=>button.addEventListener('keydown',event=>{if(['ArrowLeft','ArrowRight'].includes(event.key)){event.preventDefault();const next=buttons[(index+(event.key==='ArrowRight'?1:-1)+buttons.length)%buttons.length];next.focus();tab(next.dataset.tab);}}));
