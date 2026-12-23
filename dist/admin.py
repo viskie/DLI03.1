@@ -6,6 +6,10 @@ import os
 import re
 import secrets
 import time
+import hashlib
+import json
+import ipaddress
+from urllib.request import Request, urlopen
 from collections import Counter
 from datetime import datetime, timezone
 from functools import wraps
@@ -50,6 +54,37 @@ def audit(data, action, target=''):
 
 def clean_user(user):
     return {key: user.get(key, default) for key, default in [('id',''),('name',''),('email',''),('provider','password'),('role','member'),('disabled',False),('created',None)]}
+
+def request_ip():
+    """Return the client address supplied by the trusted deployment proxy."""
+    forwarded = request.headers.get('X-Forwarded-For', '')
+    value = forwarded.split(',')[0].strip() if forwarded else request.headers.get('X-Real-IP', '')
+    return value or request.remote_addr or ''
+
+def reverse_geo(ip):
+    """Best-effort coarse geolocation; never persist the raw address."""
+    try:
+        parsed = ipaddress.ip_address(ip)
+    except ValueError:
+        return 'unknown'
+    if parsed.is_private or parsed.is_loopback:
+        return 'local'
+    try:
+        request_obj = Request('https://ipapi.co/' + ip + '/json/', headers={'User-Agent': 'Oracle691-admin-telemetry/1'})
+        with urlopen(request_obj, timeout=2) as response:
+            value = json.load(response)
+        parts = [value.get('city'), value.get('region'), value.get('country_code')]
+        return ', '.join(str(part).strip() for part in parts if part)[:160] or 'unknown'
+    except Exception:
+        return 'unknown'
+
+def telemetry_bucket(data, day=None):
+    day = day or datetime.now(timezone.utc).strftime('%Y-%m-%d')
+    telemetry = data.setdefault('telemetry', {})
+    daily = telemetry.setdefault(day, {'downloads': 0, 'downloaders': [], 'installs': 0, 'installers': [], 'geo': {}})
+    daily.setdefault('downloads', 0); daily.setdefault('downloaders', [])
+    daily.setdefault('installs', 0); daily.setdefault('installers', []); daily.setdefault('geo', {})
+    return daily
 
 def init_admin(app, store, oauth, reload_providers, contracts_provider=None,
                simulations_provider=None):
@@ -114,6 +149,7 @@ def init_admin(app, store, oauth, reload_providers, contracts_provider=None,
             payments = list(data['payments'].values())
             orders = list(data['orders'].values())
             analytics = data.get('analytics', {})
+            telemetry = data.get('telemetry', {})
             rows = list(data.get('audit', []))[-30:][::-1]
             profile = fallback_user(data) if session['uid'] == ADMIN_ID else clean_user(data['users'][session['uid']])
         totals = Counter()
@@ -123,7 +159,15 @@ def init_admin(app, store, oauth, reload_providers, contracts_provider=None,
         catalogue = contracts_provider() if contracts_provider else {'available': False, 'contracts': []}
         simulations = simulations_provider() if simulations_provider else {
             'matureContractCount': 0, 'contracts': []}
-        return jsonify(users=users, payments=payments, orders=orders, analytics=analytics, audit=rows, profile=profile,
+        telemetry_totals = {'downloads': 0, 'installs': 0, 'days': 0, 'geo': {}}
+        for day in telemetry.values():
+            telemetry_totals['downloads'] += int(day.get('downloads', 0))
+            telemetry_totals['installs'] += int(day.get('installs', 0))
+            telemetry_totals['days'] += 1
+            for place, count in (day.get('geo') or {}).items():
+                telemetry_totals['geo'][place] = telemetry_totals['geo'].get(place, 0) + int(count)
+        return jsonify(users=users, payments=payments, orders=orders, analytics=analytics, telemetry=telemetry,
+                       telemetry_totals=telemetry_totals, audit=rows, profile=profile,
                        daily_contracts=catalogue,
                        matured_contract_simulations=simulations,
                        summary={'users':len(users), 'active':sum(not u['disabled'] for u in users), 'payments':len(live_payments),
@@ -273,7 +317,7 @@ def init_admin(app, store, oauth, reload_providers, contracts_provider=None,
             writer.writerow(values)
         return Response(out.getvalue(),mimetype='text/csv',headers={'Content-Disposition':f'attachment; filename="oracle-{kind}.csv"','Cache-Control':'no-store'})
 
-    def track(kind, path=''):
+    def track(kind, path='', geo=None):
         day = datetime.now(timezone.utc).strftime('%Y-%m-%d')
         session.setdefault('visitor',secrets.token_urlsafe(18))
         with store.transaction() as data:
@@ -283,6 +327,13 @@ def init_admin(app, store, oauth, reload_providers, contracts_provider=None,
                 daily['views'][path]=daily['views'].get(path,0)+1
             else:
                 daily['events'][kind]=daily['events'].get(kind,0)+1
+            if kind == 'apk.download':
+                bucket = telemetry_bucket(data, day)
+                bucket['downloads'] += 1
+                visitor = hashlib.sha256((session.get('visitor','') + request.user_agent.string[:180]).encode()).hexdigest()
+                if visitor not in bucket['downloaders'] and len(bucket['downloaders']) < 10000:
+                    bucket['downloaders'].append(visitor)
+                bucket['geo'][geo or 'unknown'] = bucket['geo'].get(geo or 'unknown', 0) + 1
             # Random per-browser session ID, no IP addresses or query strings stored.
             if session['visitor'] not in daily['visitors'] and len(daily['visitors']) < 10000:
                 daily['visitors'].append(session['visitor'])
@@ -303,7 +354,7 @@ def init_admin(app, store, oauth, reload_providers, contracts_provider=None,
     def analytics_event():
         value=request.get_json(silent=True) or {}
         event=value.get('event') if isinstance(value,dict) else None
-        if event not in ('pageview','plan.investment','plan.prepaid_plus','registration.opened','checkout.started'):
+        if event not in ('pageview','plan.investment','plan.prepaid_plus','registration.opened','checkout.started','apk.download'):
             return jsonify(error='Unknown event.'),400
         now=time.time()
         attempts=[t for t in session.get('event_times',[]) if now-t < 60]
@@ -311,5 +362,34 @@ def init_admin(app, store, oauth, reload_providers, contracts_provider=None,
             return jsonify(error='Event limit reached.'),429
         attempts.append(now)
         session['event_times']=attempts
-        track(event,'/Oracle691' if event == 'pageview' else '')
+        track(event,'/Oracle691' if event == 'pageview' else '', reverse_geo(request_ip()) if event == 'apk.download' else None)
         return jsonify(ok=True)
+
+    @app.post('/api/analytics/install')
+    def analytics_install():
+        """Installation heartbeat for the Android client; raw IPs are never retained."""
+        value = request.get_json(silent=True) or {}
+        package = str(value.get('package', '')).strip()
+        installation = str(value.get('installation_id', '')).strip()
+        version = str(value.get('version', '')).strip()[:40]
+        if not re.fullmatch(r'[a-z][a-z0-9_.]{2,100}', package) or 'oracle691' not in package.lower() or not re.fullmatch(r'[A-Za-z0-9_-]{16,128}', installation):
+            return jsonify(error='Invalid installation registration.'), 400
+        fingerprint = hashlib.sha256((installation + '|' + package).encode()).hexdigest()
+        geo = reverse_geo(request_ip())
+        day = datetime.now(timezone.utc).strftime('%Y-%m-%d')
+        with store.transaction() as data:
+            attempts = data.setdefault('install_attempts', {})
+            now = time.time()
+            recent = [stamp for stamp in attempts.get(fingerprint, []) if now - stamp < 3600]
+            if len(recent) >= 4:
+                return jsonify(error='Installation heartbeat rate limit reached.'), 429
+            recent.append(now); attempts[fingerprint] = recent
+            bucket = telemetry_bucket(data, day)
+            if fingerprint not in bucket['installers']:
+                bucket['installers'].append(fingerprint)
+                bucket['installs'] += 1
+                bucket['geo'][geo] = bucket['geo'].get(geo, 0) + 1
+            data.setdefault('install_versions', {})[fingerprint] = {'version': version, 'updated': now}
+            for key in sorted(attempts)[:-10000]:
+                del attempts[key]
+        return jsonify(ok=True, registered=True)
