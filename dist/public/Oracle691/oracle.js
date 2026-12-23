@@ -48,6 +48,7 @@ function authMode(next) {
 function openAuth() { authMode('login'); $('#auth-dialog').showModal(); }
 async function refresh() {
   state = await api('/api/session');
+  if (window.OracleMenu) { try { window.OracleMenu.setSignedIn(Boolean(state.user)); } catch (error) {} }
   $('#account-button').textContent = state.user ? `${state.user.name.split(' ')[0]} · Account`:'Sign in ↗';
   $('#session-label').textContent = state.user ? `Welcome, ${state.user.name.split(' ')[0]}`:'Your signal. Your edge.';
   $$('.oauth-button').forEach(button=>{
