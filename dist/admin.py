@@ -90,6 +90,15 @@ def init_admin(app, store, oauth, reload_providers, contracts_provider=None,
                simulations_provider=None):
     # Saved provider settings override process defaults; no secret values are returned by the API.
     with store.transaction() as data:
+        bootstrap_password = os.getenv('ORACLE_ADMIN_BOOTSTRAP_PASSWORD', '')
+        if bootstrap_password and not data.get('admin_profile', {}).get('password'):
+            if not 12 <= len(bootstrap_password) <= 128:
+                raise RuntimeError('ORACLE_ADMIN_BOOTSTRAP_PASSWORD must be 12–128 characters.')
+            profile = data.setdefault('admin_profile', {})
+            profile.update(name=profile.get('name', 'Administrator'), email=profile.get('email', 'admin@localhost.local'),
+                           password=generate_password_hash(bootstrap_password), must_change_password=True)
+        if data.get('admin_profile', {}).get('password'):
+            os.environ['ORACLE_ADMIN_PASSWORD_HASH'] = data['admin_profile']['password']
         saved = data.get('provider_settings', {})
     for key, value in saved.items():
         if key in FIELDS:
@@ -128,6 +137,8 @@ def init_admin(app, store, oauth, reload_providers, contracts_provider=None,
                 allowed = user and not user.get('disabled') and user.get('role') == 'admin'
             if not allowed:
                 return jsonify(error='Administrator access required.'), 403
+            if session.get('must_change_password') and fn.__name__ not in {'dashboard', 'admin_profile'}:
+                return jsonify(error='Change the administrator password before continuing.', must_change_password=True), 403
             return fn(*args, **kwargs)
         return wrapped
 
@@ -168,6 +179,7 @@ def init_admin(app, store, oauth, reload_providers, contracts_provider=None,
                 telemetry_totals['geo'][place] = telemetry_totals['geo'].get(place, 0) + int(count)
         return jsonify(users=users, payments=payments, orders=orders, analytics=analytics, telemetry=telemetry,
                        telemetry_totals=telemetry_totals, audit=rows, profile=profile,
+                       must_change_password=bool(session.get('must_change_password')),
                        daily_contracts=catalogue,
                        matured_contract_simulations=simulations,
                        summary={'users':len(users), 'active':sum(not u['disabled'] for u in users), 'payments':len(live_payments),
@@ -219,6 +231,8 @@ def init_admin(app, store, oauth, reload_providers, contracts_provider=None,
                 if not isinstance(password,str) or not 12 <= len(password) <= 128 or not check_password_hash(user.get('password') or (os.getenv('ORACLE_ADMIN_PASSWORD_HASH') or ADMIN_HASH if session['uid'] == ADMIN_ID else ''),str(value.get('current_password',''))):
                     return jsonify(error='Check your current password and use 12–128 characters for the new password.'), 400
                 user['password'] = generate_password_hash(password)
+                user['must_change_password'] = False
+                session.pop('must_change_password', None)
             if session['uid'] != ADMIN_ID and email != user['email']:
                 return jsonify(error='Change account email in User management.'),400
             user.update(name=name,email=email)

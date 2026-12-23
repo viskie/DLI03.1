@@ -151,6 +151,8 @@ def login():
         if fallback_matches(data, identifier, value.get('password')):
             session.clear()
             session.update(uid=ADMIN_ID, csrf=secrets.token_urlsafe(32))
+            if data.get('admin_profile', {}).get('must_change_password'):
+                session['must_change_password'] = True
             audit(data,'admin.login',ADMIN_ID)
             return jsonify(ok=True,redirect='/Oracle691/admin')
         user = next((u for u in data['users'].values() if u['email'] == identifier), None)
