@@ -5,11 +5,12 @@
     {"src": "public/**", "use": "@vercel/static"}
   ],
   "routes": [
+    {"src": "/api/oracle691/releases/(oracle691\\.json|oracle691-[0-9.]+-debug\\.apk)", "dest": "/public/releases/$1"},
     {"src": "/(?:api|auth)(?:/.*)?", "dest": "/api/index.py"},
     {"src": "/Oracle691(?:/admin)?/?", "dest": "/api/index.py"},
     {"src": "/Oracle691/stat\\.i", "dest": "/api/index.py"},
     {"src": "/Oracle691/(.*)", "dest": "/public/Oracle691/$1"},
-    {"src": "/", "dest": "/public/index.html"},
+    {"src": "/", "status": 302, "headers": {"Location": "/Oracle691"}},
     {"src": "/(.*)", "dest": "/public/$1"}
   ]
 }
