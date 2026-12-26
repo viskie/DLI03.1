@@ -37,7 +37,7 @@ function authMode(next) {
   $('#auth-form [name=email]').autocomplete=register?'email':'username';
   if ($('#name-field')) $('#name-field').classList.toggle('hidden', !register);
   if ($('#name-field input')) $('#name-field input').required = register;
-  $('#password-hint').classList.toggle('hidden', !register);
+  if ($('#password-hint')) $('#password-hint').classList.toggle('hidden', !register);
   $('#auth-form [name=password]').minLength = register ? 12 : 1;
   $('#auth-form [name=password]').autocomplete = register ? 'new-password':'current-password';
   $('#auth-form button[type=submit]').textContent = register ? 'Create account →':'Sign in →';
