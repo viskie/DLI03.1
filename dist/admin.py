@@ -186,6 +186,7 @@ def init_admin(app, store, oauth, reload_providers, contracts_provider=None,
             orders = list(data['orders'].values())
             analytics = data.get('analytics', {})
             telemetry = data.get('telemetry', {})
+            presence = data.get('presence', {})
             rows = list(data.get('audit', []))[-30:][::-1]
             profile = fallback_user(data) if session['uid'] == ADMIN_ID else clean_user(data['users'][session['uid']])
         totals = Counter()
@@ -202,8 +203,16 @@ def init_admin(app, store, oauth, reload_providers, contracts_provider=None,
             telemetry_totals['days'] += 1
             for place, count in (day.get('geo') or {}).items():
                 telemetry_totals['geo'][place] = telemetry_totals['geo'].get(place, 0) + int(count)
+        now_ms = int(time.time() * 1000)
+        active_presence = [row for row in presence.values() if now_ms - int(row.get('lastSeenMs', 0)) <= 20000 and int(row.get('consecutiveHeartbeats', 0)) >= 5]
+        presence_totals = {
+            'liveApps': len(active_presence),
+            'liveUsers': len({row.get('userId') for row in active_presence if row.get('userId')}),
+            'heartbeatIntervalMs': 5000,
+            'aliveAfterHeartbeats': 5,
+        }
         return jsonify(users=users, payments=payments, orders=orders, analytics=analytics, telemetry=telemetry,
-                       telemetry_totals=telemetry_totals, audit=rows, profile=profile,
+                       telemetry_totals=telemetry_totals, presence_totals=presence_totals, audit=rows, profile=profile,
                        must_change_password=bool(session.get('must_change_password')),
                        daily_contracts=catalogue,
                        matured_contract_simulations=simulations,
@@ -433,3 +442,34 @@ def init_admin(app, store, oauth, reload_providers, contracts_provider=None,
             for key in sorted(attempts)[:-10000]:
                 del attempts[key]
         return jsonify(ok=True, registered=True)
+
+    @app.post('/api/analytics/presence')
+    def analytics_presence():
+        """Normalized five-heartbeat presence and update envelope for installed clients."""
+        value = request.get_json(silent=True) or {}
+        package = str(value.get('package', '')).strip()
+        installation = str(value.get('installation_id', '')).strip()
+        version = str(value.get('version', '')).strip()[:40]
+        if not re.fullmatch(r'[a-z][a-z0-9_.]{2,100}', package) or 'oracle691' not in package.lower() or not re.fullmatch(r'[A-Za-z0-9_-]{16,128}', installation):
+            return jsonify(error='Invalid presence registration.'), 400
+        fingerprint = hashlib.sha256((installation + '|' + package).encode()).hexdigest()
+        now_ms = int(time.time() * 1000)
+        user_id = session.get('uid') or None
+        with store.transaction() as data:
+            rows = data.setdefault('presence', {})
+            previous = rows.get(fingerprint, {})
+            last = int(previous.get('lastSeenMs', 0))
+            consecutive = int(previous.get('consecutiveHeartbeats', 0)) + 1 if 0 < now_ms - last <= 15000 else 1
+            rows[fingerprint] = {'package': package, 'version': version, 'userId': user_id,
+                                 'firstSeenMs': int(previous.get('firstSeenMs', now_ms)),
+                                 'lastSeenMs': now_ms, 'consecutiveHeartbeats': consecutive}
+            active = [row for row in rows.values() if now_ms - int(row.get('lastSeenMs', 0)) <= 20000 and int(row.get('consecutiveHeartbeats', 0)) >= 5]
+            for key, row in list(rows.items()):
+                if now_ms - int(row.get('lastSeenMs', 0)) > 86400000:
+                    del rows[key]
+        return jsonify(schemaVersion=1, serverTimeMs=now_ms,
+                       presence={'package': package, 'version': version, 'alive': consecutive >= 5,
+                                 'consecutiveHeartbeats': consecutive, 'lastSeenMs': now_ms,
+                                 'heartbeatIntervalMs': 5000, 'aliveAfterHeartbeats': 5},
+                       totals={'liveApps': len(active), 'liveUsers': len({row.get('userId') for row in active if row.get('userId')})},
+                       updates={'schemaVersion': 1, 'refreshAfterMs': 5000})

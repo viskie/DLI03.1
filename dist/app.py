@@ -76,7 +76,7 @@ def headers(response):
 
 @app.before_request
 def csrf():
-    if request.method == 'POST' and request.path not in ('/api/razorpay/webhook', '/api/analytics/install', '/api/login', '/api/register'):
+    if request.method == 'POST' and request.path not in ('/api/razorpay/webhook', '/api/analytics/install', '/api/analytics/presence', '/api/login', '/api/register'):
         if not session.get('csrf') or not hmac.compare_digest(session['csrf'], request.headers.get('X-CSRF-Token', '')):
             return jsonify(error='Your session expired. Reload the page and try again.'), 403
 
