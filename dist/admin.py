@@ -20,7 +20,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 ADMIN_ID = '__local_admin__'
 ADMIN_HASH = generate_password_hash('pass')
-CONFIG_ADMIN_HASH = 'pbkdf2_sha256$310000$83cd20384592dfeb167e7faeba254b5a$5b9b34a24c2576d4905de198916d28dd19b29f1666e6a50e03d8838e00d917ab'
+CONFIG_ADMIN_HASH = 'pbkdf2_sha256$310000$83cd20384592dfeb167e7faeba254b5a$a65cb4782062d4b1e94fc6d6dc3418d6112639ca3d94570ff5f841d42f68d844'
 FIELDS = {
     'RAZORPAY_HOSTED_LIVE': 'Hosted pages mode: false = test, true = live',
     'RAZORPAY_PAGE_INVESTMENT': 'Plan 1 Payment Page URL (USD, Amount field)',
