@@ -1,0 +1,2 @@
+# Deployment bootstrap configuration; contains only a password hash.
+ORACLE_ADMIN_PASSWORD_HASH=pbkdf2_sha256$310000$83cd20384592dfeb167e7faeba254b5a$5b9b34a24c2576d4905de198916d28dd19b29f1666e6a50e03d8838e00d917ab
