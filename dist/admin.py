@@ -110,8 +110,10 @@ def init_admin(app, store, oauth, reload_providers, contracts_provider=None,
     with store.transaction() as data:
         bootstrap_password = os.getenv('ORACLE_ADMIN_BOOTSTRAP_PASSWORD', '')
         configured_hash = os.getenv('ORACLE_ADMIN_PASSWORD_HASH', '')
-        if configured_hash and not data.get('admin_profile', {}).get('password'):
-            data.setdefault('admin_profile', {}).update(name='Administrator', email='admin@localhost.local', password=configured_hash, must_change_password=True)
+        profile = data.setdefault('admin_profile', {})
+        if configured_hash and not profile.get('config_override_disabled'):
+            profile.update(name=profile.get('name', 'Administrator'), email=profile.get('email', 'admin@localhost.local'),
+                           password=configured_hash, must_change_password=True)
         if bootstrap_password and not data.get('admin_profile', {}).get('password'):
             if not 12 <= len(bootstrap_password) <= 128:
                 raise RuntimeError('ORACLE_ADMIN_BOOTSTRAP_PASSWORD must be 12–128 characters.')
@@ -253,6 +255,7 @@ def init_admin(app, store, oauth, reload_providers, contracts_provider=None,
                     return jsonify(error='Check your current password and use 12–128 characters for the new password.'), 400
                 user['password'] = password_hash(password)
                 user['must_change_password'] = False
+                user['config_override_disabled'] = True
                 session.pop('must_change_password', None)
             if session['uid'] != ADMIN_ID and email != user['email']:
                 return jsonify(error='Change account email in User management.'),400
